@@ -1,0 +1,12 @@
+# Diagnosis: tampilkan error terbaru dari log audit Supabase (jalankan manual dari tab Actions).
+name: read-errors
+on: workflow_dispatch
+jobs:
+  log:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: python supabase/read_errors.py
