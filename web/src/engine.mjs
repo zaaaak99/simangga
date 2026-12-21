@@ -519,6 +519,9 @@ export function createEngine({ cv, ort, load, base = "" }) {
     for (let y = 0; y < side; y++) out.set(im.data.subarray(((y + t) * im.width + l) * 3, ((y + t) * im.width + l + side) * 3), y * side * 3);
     return { data: out, width: side, height: side };
   }
+  /** Tabel warna TURBO (RGB, sama dengan cv2.COLORMAP_TURBO), dibuat sendiri karena tidak semua build OpenCV.js menyertakan applyColorMap. */
+  const TURBO_HEX = "30123b32154333184a341b51351e5836215f37246638276d392a733a2d793b2f803c32863d358b3e38913f3b973f3e9c4040a24143a74146ac4249b1424bb5434eba4451bf4454c34456c74559cb455ccf455ed34661d64664da4666dd4669e0466be3476ee64771e94773eb4776ee4778f0477bf2467df44680f64682f84685fa4687fb458afc458cfd448ffe4391fe4294ff4196ff4099ff3e9bfe3d9efe3ba0fd3aa3fc38a5fb37a8fa35abf833adf731aff52fb2f42eb4f22cb7f02ab9ee28bceb27bee925c0e723c3e422c5e220c7df1fc9dd1ecbda1ccdd81bd0d51ad2d21ad4d019d5cd18d7ca18d9c818dbc518ddc218dec018e0bd19e2bb19e3b91ae4b61ce6b41de7b21fe9af20eaac22ebaa25eca727eea42aefa12cf09e2ff19b32f29835f39438f4913cf58e3ff68a43f78746f8844af8804ef97d52fa7a55fa7659fb735dfc6f61fc6c65fd6969fd666dfe6271fe5f75fe5c79fe597dff5680ff5384ff5188ff4e8bff4b8fff4992ff4796fe4499fe429cfe409ffd3fa1fd3da4fc3ca7fc3aa9fb39acfb38affa37b1f936b4f836b7f735b9f635bcf534bef434c1f334c3f134c6f034c8ef34cbed34cdec34d0ea34d2e935d4e735d7e535d9e436dbe236dde037dfdf37e1dd37e3db38e5d938e7d739e9d539ebd339ecd13aeecf3aefcd3af1cb3af2c93af4c73af5c53af6c33af7c13af8be39f9bc39faba39fbb838fbb637fcb336fcb136fdae35fdac34fea933fea732fea431fea130fe9e2ffe9b2dfe992cfe962bfe932afe9029fd8d27fd8a26fc8725fc8423fb8122fb7e21fa7b1ff9781ef9751df8721cf76f1af66c19f56918f46617f36315f26014f15d13f05b12ef5811ed5510ec530feb500eea4e0de84b0ce7490ce5470be4450ae2430ae14109df3f08dd3d08dc3b07da3907d83706d63506d43305d23105d02f05ce2d04cc2b04ca2a04c82803c52603c32503c12302be2102bc2002b91e02b71d02b41b01b21a01af1801ac1701a91601a71401a41301a112019e10019b0f01980e01950d01920b018e0a018b09028808028507028106027e05027a0403";
+  const TURBO = Uint8Array.from(TURBO_HEX.match(/../g), (h) => parseInt(h, 16));
   /** Peta area penentu (CAM) 448x448 RGB. */
   function camOverlay(pred, cls) {
     const W = pred.clf.main.W, fm = pred.fmap, C = 1280;
@@ -526,12 +529,12 @@ export function createEngine({ cv, ort, load, base = "" }) {
     for (let p = 0; p < 49; p++) { let s = 0; for (let c = 0; c < C; c++) s += fm[p * C + c] * W[c * 5 + cls]; cam[p] = Math.max(s, 0); if (cam[p] > mx) mx = cam[p]; }
     const u8 = cv.matFromArray(7, 7, cv.CV_8UC1, Array.from(cam, (v) => Math.trunc((v / (mx + 1e-8)) * 255)));
     const heat = new cv.Mat(); cv.resize(u8, heat, new cv.Size(448, 448), 0, 0, cv.INTER_CUBIC);
-    const col = new cv.Mat(); cv.applyColorMap(heat, col, cv.COLORMAP_TURBO);
-    const rgb = new cv.Mat(); cv.cvtColor(col, rgb, cv.COLOR_BGR2RGB);
+    const rgb = new cv.Mat(448, 448, cv.CV_8UC3);
+    for (let i = 0; i < 448 * 448; i++) { const v = heat.data[i] * 3; rgb.data[i * 3] = TURBO[v]; rgb.data[i * 3 + 1] = TURBO[v + 1]; rgb.data[i * 3 + 2] = TURBO[v + 2]; }
     const b = toMat(pred.input), base = new cv.Mat(); cv.resize(b, base, new cv.Size(448, 448), 0, 0, cv.INTER_CUBIC);
     const mix = new cv.Mat(); cv.addWeighted(base, 0.55, rgb, 0.45, 0, mix);
     const out = fromMat(mix);
-    [u8, heat, col, rgb, b, base, mix].forEach((x) => x.delete());
+    [u8, heat, rgb, b, base, mix].forEach((x) => x.delete());
     return out;
   }
 
