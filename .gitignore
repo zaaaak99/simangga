@@ -1,6 +1,6 @@
 .venv/
 __pycache__/
-storage/
+/storage/
 data/raw/
 *.keras
 ml/models/*/logits.npz
