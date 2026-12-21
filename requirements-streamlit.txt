@@ -1,0 +1,6 @@
+# Antarmuka Streamlit (Lampiran A). Tetap butuh API dari requirements.txt.
+-r requirements.txt
+streamlit>=1.45
+requests>=2.31
+pandas>=2.0
+matplotlib>=3.8

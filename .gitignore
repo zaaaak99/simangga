@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+storage/
+data/raw/
+*.keras
+ml/models/*/logits.npz
+.env
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.keystore

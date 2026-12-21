@@ -1,0 +1,16 @@
+services:
+  simangga:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    ports: ["8000:7860"]
+    environment:
+      SIMANGGA_ADMIN_PASS: ganti-kata-sandi-ini
+      SIMANGGA_STORAGE_DIR: /data
+      # Isi untuk memakai Supabase (lihat DEPLOY.md):
+      # DATABASE_URL: postgresql://postgres.xxxx:PASSWORD@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres
+      # SUPABASE_URL: https://xxxx.supabase.co
+      # SUPABASE_SERVICE_KEY: eyJ...
+    volumes: ["simangga-data:/data"]
+volumes:
+  simangga-data:

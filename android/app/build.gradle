@@ -1,0 +1,53 @@
+plugins {
+    id "com.android.application"
+}
+
+// Alamat server SIMANGGA yang dibuka aplikasi. Diisi dari GitHub (variable SIMANGGA_URL) saat build:
+//   gradle assembleRelease -PappUrl=https://namaakun-simangga.hf.space
+def appUrl = (project.findProperty("appUrl") ?: System.getenv("SIMANGGA_URL") ?: "https://example.com").toString().trim()
+if (appUrl.endsWith("/")) appUrl = appUrl.substring(0, appUrl.length() - 1)
+def runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+def keystorePath = System.getenv("SIMANGGA_KEYSTORE")
+
+android {
+    namespace "id.ubharajaya.simangga"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "id.ubharajaya.simangga"
+        minSdk 24
+        targetSdk 34
+        versionCode runNumber
+        versionName "1.0.${runNumber}"
+        buildConfigField "String", "APP_URL", "\"${appUrl}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        if (keystorePath && file(keystorePath).exists()) {
+            release {
+                storeFile file(keystorePath)
+                storePassword System.getenv("SIMANGGA_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("SIMANGGA_KEY_ALIAS")
+                keyPassword System.getenv("SIMANGGA_KEY_PASSWORD") ?: System.getenv("SIMANGGA_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Tanpa keystore (secret belum diisi) APK ditandatangani kunci debug: tetap bisa dipasang,
+            // tetapi pembaruan berikutnya perlu uninstall dulu. Lihat DEPLOY.md bagian "Kunci APK".
+            signingConfig signingConfigs.findByName("release") ?: signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

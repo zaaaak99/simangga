@@ -1,0 +1,105 @@
+{
+  "per_kelas": [
+    {
+      "kelas": "Sangat Mentah",
+      "n": 96,
+      "ditolak_validator": 0,
+      "akurasi_1_foto": 0.6354166666666666,
+      "persen_diterima": 0.4583333333333333,
+      "akurasi_diterima": 0.8636363636363636,
+      "diterima_pada_foto_1": 41,
+      "ragu": 52,
+      "ragu_memuat_kelas_benar": 49,
+      "rata_rata_foto": 2.1354166666666665
+    },
+    {
+      "kelas": "Mentah",
+      "n": 96,
+      "ditolak_validator": 0,
+      "akurasi_1_foto": 0.75,
+      "persen_diterima": 0.625,
+      "akurasi_diterima": 0.9666666666666667,
+      "diterima_pada_foto_1": 51,
+      "ragu": 36,
+      "ragu_memuat_kelas_benar": 36,
+      "rata_rata_foto": 1.8854166666666667
+    },
+    {
+      "kelas": "Mengkal",
+      "n": 96,
+      "ditolak_validator": 0,
+      "akurasi_1_foto": 0.6875,
+      "persen_diterima": 0.2916666666666667,
+      "akurasi_diterima": 0.8928571428571429,
+      "diterima_pada_foto_1": 24,
+      "ragu": 68,
+      "ragu_memuat_kelas_benar": 61,
+      "rata_rata_foto": 2.46875
+    },
+    {
+      "kelas": "Matang",
+      "n": 96,
+      "ditolak_validator": 0,
+      "akurasi_1_foto": 0.5208333333333334,
+      "persen_diterima": 0.3229166666666667,
+      "akurasi_diterima": 0.6774193548387096,
+      "diterima_pada_foto_1": 30,
+      "ragu": 65,
+      "ragu_memuat_kelas_benar": 59,
+      "rata_rata_foto": 2.3645833333333335
+    },
+    {
+      "kelas": "Sangat Matang",
+      "n": 96,
+      "ditolak_validator": 0,
+      "akurasi_1_foto": 0.8958333333333334,
+      "persen_diterima": 0.7604166666666666,
+      "akurasi_diterima": 0.9726027397260274,
+      "diterima_pada_foto_1": 56,
+      "ragu": 23,
+      "ragu_memuat_kelas_benar": 22,
+      "rata_rata_foto": 1.6875
+    }
+  ],
+  "akurasi_1_foto": 0.6979166666666666,
+  "akurasi_diterima": 0.902542372881356,
+  "confusion_matrix": [
+    [
+      61,
+      6,
+      23,
+      1,
+      5
+    ],
+    [
+      7,
+      72,
+      12,
+      4,
+      1
+    ],
+    [
+      2,
+      9,
+      66,
+      10,
+      9
+    ],
+    [
+      4,
+      5,
+      27,
+      50,
+      10
+    ],
+    [
+      0,
+      3,
+      4,
+      3,
+      86
+    ]
+  ],
+  "latency_p50": 16.43347499975789,
+  "latency_p95": 26.198098600161753
+}
