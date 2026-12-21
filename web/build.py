@@ -132,6 +132,7 @@ def copy_ui():
         s = js.read_text()
         s = s.replace('src="/api/v1/models/${esc(m.versi)}/plots/${p}"', 'src="models/${esc(m.versi)}/${p}"')
         s = s.replace('href="/admin"', 'href="admin.html"').replace('location.assign("/admin")', 'location.assign("admin.html")')
+        s = s.replace('"/assets/', '"assets/')
         s = s.replace('href="/"', 'href="./"').replace('href="/#/', 'href="./#/')
         js.write_text(s)
     for css in (DIST / "assets").glob("*.css"):
