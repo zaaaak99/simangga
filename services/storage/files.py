@@ -25,7 +25,9 @@ def remote_enabled() -> bool:
 
 
 def _req(method: str, path: str, data: bytes | None = None, headers: dict | None = None):
-    h = {"Authorization": f"Bearer {SUPABASE_KEY}", "apikey": SUPABASE_KEY, **(headers or {})}
+    h = {"apikey": SUPABASE_KEY, **(headers or {})}
+    if not SUPABASE_KEY.startswith("sb_"):  # kunci baru sb_secret_... hanya lewat header apikey
+        h["Authorization"] = f"Bearer {SUPABASE_KEY}"
     req = urllib.request.Request(f"{SUPABASE_URL}/storage/v1/{path}", data=data, method=method, headers=h)
     return urllib.request.urlopen(req, timeout=TIMEOUT)
 

@@ -427,8 +427,10 @@ class _RestBackend:
         import httpx
 
         self.endpoint = f"{url.rstrip('/')}/rest/v1/rpc/simangga_sql"
-        self.http = httpx.Client(timeout=30, headers={"apikey": key, "Authorization": f"Bearer {key}",
-                                                      "Content-Type": "application/json"})
+        headers = {"apikey": key, "Content-Type": "application/json"}
+        if not key.startswith("sb_"):  # kunci lama (JWT service_role) juga dikirim sebagai Bearer
+            headers["Authorization"] = f"Bearer {key}"
+        self.http = httpx.Client(timeout=30, headers=headers)
 
     def run(self, sql: str):
         for attempt in range(3):
