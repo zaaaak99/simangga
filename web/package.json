@@ -1,0 +1,11 @@
+{
+  "name": "simangga-web",
+  "private": true,
+  "description": "Versi web statis SIMANGGA (model AI berjalan di perangkat)",
+  "dependencies": {
+    "@techstark/opencv-js": "4.10.0-release.1",
+    "jspdf": "2.5.2",
+    "jszip": "3.10.1",
+    "onnxruntime-web": "1.20.1"
+  }
+}

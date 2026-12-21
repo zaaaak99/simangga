@@ -23,7 +23,7 @@ jobs:
 
       - name: Cek alamat server
         env:
-          SIMANGGA_URL: ${{ vars.SIMANGGA_URL || 'https://simangga-simangga.hf.space' }}
+          SIMANGGA_URL: ${{ vars.SIMANGGA_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
         run: |
           if [ -z "$SIMANGGA_URL" ]; then
             echo "::error::Variable SIMANGGA_URL belum diisi (Settings → Secrets and variables → Actions → Variables)."
@@ -61,7 +61,7 @@ jobs:
           SIMANGGA_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           SIMANGGA_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          gradle --no-daemon assembleRelease -PappUrl="${{ vars.SIMANGGA_URL || 'https://simangga-simangga.hf.space' }}"
+          gradle --no-daemon assembleRelease -PappUrl="${{ vars.SIMANGGA_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}"
           cp app/build/outputs/apk/release/app-release.apk ../SIMANGGA.apk
 
       - uses: actions/upload-artifact@v4
@@ -76,7 +76,7 @@ jobs:
           name: SIMANGGA Android 1.0.${{ github.run_number }}
           make_latest: true
           body: |
-            APK SIMANGGA untuk Android 7.0 ke atas. Server: ${{ vars.SIMANGGA_URL || 'https://simangga-simangga.hf.space' }}
+            APK SIMANGGA untuk Android 7.0 ke atas. Server: ${{ vars.SIMANGGA_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
 
             Unduh **SIMANGGA.apk** di bawah, buka berkasnya di ponsel, lalu izinkan "pasang dari sumber ini" bila diminta.
           files: SIMANGGA.apk

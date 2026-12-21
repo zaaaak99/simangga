@@ -11,8 +11,11 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.content.ContentValues;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
 import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
@@ -29,6 +32,8 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
 
 /**
  * Aplikasi Android SIMANGGA: membuka server SIMANGGA (BuildConfig.APP_URL) di WebView,
@@ -72,6 +77,7 @@ public class MainActivity extends Activity {
         cm.setAcceptCookie(true);
         cm.setAcceptThirdPartyCookies(web, true);
 
+        web.addJavascriptInterface(new Bridge(), "SimanggaAndroid");
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
         web.setDownloadListener(this::download);
@@ -108,9 +114,38 @@ public class MainActivity extends Activity {
     private boolean isAppHost(Uri u) {
         String h = u.getHost();
         String appHost = Uri.parse(home).getHost();
-        if (h == null) return false;
-        // halaman "Space sedang tidur/dibangun" dari Hugging Face juga dibuka di dalam aplikasi
-        return h.equalsIgnoreCase(appHost) || h.endsWith(".hf.space") || h.equals("huggingface.co");
+        return h != null && h.equalsIgnoreCase(appHost);
+    }
+
+    /** Dipanggil JavaScript (backend.mjs) untuk menyimpan laporan PDF/CSV dan ZIP ke folder Download. */
+    private class Bridge {
+        @JavascriptInterface
+        public void saveFile(String name, String mime, String base64) {
+            final String safe = name.replaceAll("[^A-Za-z0-9._ -]", "_");
+            try {
+                byte[] data = Base64.decode(base64, Base64.DEFAULT);
+                String where;
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.Downloads.DISPLAY_NAME, safe);
+                    v.put(MediaStore.Downloads.MIME_TYPE, mime);
+                    v.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                    if (uri == null) throw new IllegalStateException("MediaStore");
+                    try (OutputStream os = getContentResolver().openOutputStream(uri)) { os.write(data); }
+                    where = "Download";
+                } else {
+                    File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                    File f = new File(dir, safe);
+                    try (FileOutputStream os = new FileOutputStream(f)) { os.write(data); }
+                    where = f.getParent();
+                }
+                final String msg = "Tersimpan di " + where + ": " + safe;
+                runOnUiThread(() -> Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show());
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(MainActivity.this, "Gagal menyimpan " + safe, Toast.LENGTH_LONG).show());
+            }
+        }
     }
 
     private class Client extends WebViewClient {
@@ -150,8 +185,7 @@ public class MainActivity extends Activity {
                     + "<style>body{font-family:sans-serif;text-align:center;padding:48px 24px;color:#173d2a}"
                     + "a{display:inline-block;margin-top:20px;padding:12px 28px;background:#173d2a;color:#fff;"
                     + "border-radius:10px;text-decoration:none}</style></head><body>"
-                    + "<h2>Tidak dapat terhubung</h2><p>Periksa koneksi internet. Jika server baru dinyalakan, "
-                    + "tunggu sekitar satu menit lalu coba lagi.</p><a href='simangga://retry'>Coba lagi</a></body></html>";
+                    + "<h2>Tidak dapat terhubung</h2><p>Periksa koneksi internet, lalu coba lagi.</p><a href='simangga://retry'>Coba lagi</a></body></html>";
             view.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
         }
     }

@@ -2,10 +2,10 @@ plugins {
     id "com.android.application"
 }
 
-// Alamat server SIMANGGA yang dibuka aplikasi. Diisi dari GitHub (variable SIMANGGA_URL) saat build:
-//   gradle assembleRelease -PappUrl=https://namaakun-simangga.hf.space
-def appUrl = (project.findProperty("appUrl") ?: System.getenv("SIMANGGA_URL") ?: "https://example.com").toString().trim()
-if (appUrl.endsWith("/")) appUrl = appUrl.substring(0, appUrl.length() - 1)
+// Alamat SIMANGGA (GitHub Pages) yang dibuka aplikasi. Diisi otomatis oleh workflow build-apk:
+//   gradle assembleRelease -PappUrl=https://<akun>.github.io/<repo>/
+def appUrl = (project.findProperty("appUrl") ?: System.getenv("SIMANGGA_URL") ?: "https://example.com/").toString().trim()
+if (!appUrl.endsWith("/") && !appUrl.endsWith(".html")) appUrl = appUrl + "/"
 def runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
 def keystorePath = System.getenv("SIMANGGA_KEYSTORE")
 

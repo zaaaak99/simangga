@@ -11,3 +11,5 @@ android/app/build/
 android/local.properties
 *.jks
 *.keystore
+web/node_modules/
+web/dist/

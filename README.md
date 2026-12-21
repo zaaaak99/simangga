@@ -5,13 +5,13 @@ Agen menerima foto satu buah mangga, memeriksa kelayakan foto, mengklasifikasika
 kematangan dengan CNN MobileNetV2 (transfer learning), menilai keyakinan, meminta foto sisi lain
 bila ragu (maks. 3 foto), memberi saran tindakan, dan menerima umpan balik/koreksi pengguna.
 
-## Online: server, database Supabase, dan APK Android
+## Online: GitHub Pages + Supabase + APK Android
 
-Panduan lengkap ada di **[DEPLOY.md](DEPLOY.md)**. Ringkasnya: kode di GitHub, server otomatis di-deploy ke
-Hugging Face Spaces, database dan foto di Supabase, dan APK Android dibangun otomatis oleh GitHub Actions.
-Link unduh APK (ganti `<akun>`/`<repo>`):
+Versi online berjalan tanpa server. Model AI dijalankan langsung di HP, tampilan disajikan GitHub Pages, dan
+data disimpan di Supabase. Panduan lengkap ada di **[DEPLOY.md](DEPLOY.md)**.
 
-`https://github.com/<akun>/<repo>/releases/latest/download/SIMANGGA.apk`
+- Aplikasi: `https://<akun>.github.io/<repo>/` (panel admin: `admin.html`)
+- APK: `https://github.com/<akun>/<repo>/releases/latest/download/SIMANGGA.apk`
 
 ## Menjalankan aplikasi
 
@@ -167,7 +167,8 @@ ml/segmentation/ model U²-Net-p untuk memisahkan buah dari latar
 services/learning/ latih ulang cepat dari koreksi (UC-06)
 ml/models/       versi model + metrik + grafik
 tests/           unit, integration, evaluation
-infra/           docker compose & skrip deploy Hugging Face
+infra/           docker compose
+web/             versi web tanpa server (engine AI JavaScript + backend Supabase, build GitHub Pages)
 android/         aplikasi Android (WebView) yang dibangun GitHub Actions
 supabase/        setup.sql untuk Supabase
 Dockerfile       image server (Hugging Face Spaces / Docker)
