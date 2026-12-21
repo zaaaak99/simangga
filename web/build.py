@@ -115,8 +115,8 @@ API_SHIM = """async function api(path, opt = {}) {
 def copy_ui():
     src = ROOT / "apps" / "web"
     shutil.copytree(src / "assets", DIST / "assets")
-    local = ['<script src="assets/local/config.js?v=__V__"></script>', '<script src="vendor/ort.wasm.min.js"></script>', '<script src="vendor/jspdf.umd.min.js"></script>',
-             '<script src="vendor/jszip.min.js"></script>',
+    local = ['<script src="assets/local/config.js?v=__V__"></script>', '<script src="vendor/ort.wasm.min.js?v=__V__"></script>', '<script src="vendor/jspdf.umd.min.js?v=__V__"></script>',
+             '<script src="vendor/jszip.min.js?v=__V__"></script>',
              '<script type="module" src="assets/local/backend.mjs?v=__V__"></script>']
     for name in ["index.html", "admin.html"]:
         html = (src / name).read_text()
@@ -152,8 +152,9 @@ def copy_vendor():
     vd = DIST / "vendor"
     vd.mkdir(parents=True, exist_ok=True)
     files = {nm / "onnxruntime-web/dist/ort.wasm.min.js": "ort.wasm.min.js",
-             nm / "onnxruntime-web/dist/ort-wasm-simd-threaded.wasm": "ort-wasm-simd-threaded.wasm",
-             nm / "onnxruntime-web/dist/ort-wasm-simd-threaded.mjs": "ort-wasm-simd-threaded.mjs",
+             # versi 1.18: berkas WASM tanpa thread/shared memory (iPhone Safari menolak shared memory 4 GB)
+             nm / "onnxruntime-web/dist/ort-wasm-simd.wasm": "ort-wasm-simd.wasm",
+             nm / "onnxruntime-web/dist/ort-wasm.wasm": "ort-wasm.wasm",
              nm / "@techstark/opencv-js/dist/opencv.js": "opencv.js",
              nm / "jspdf/dist/jspdf.umd.min.js": "jspdf.umd.min.js",
              nm / "jszip/dist/jszip.min.js": "jszip.min.js"}
