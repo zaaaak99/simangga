@@ -115,7 +115,7 @@ API_SHIM = """async function api(path, opt = {}) {
 def copy_ui():
     src = ROOT / "apps" / "web"
     shutil.copytree(src / "assets", DIST / "assets")
-    local = ['<script src="assets/local/config.js?v=__V__"></script>', '<script src="vendor/ort.wasm.min.js?v=__V__"></script>', '<script src="vendor/jspdf.umd.min.js?v=__V__"></script>',
+    local = ['<script src="assets/local/config.js?v=__V__"></script>', '<script src="vendor/jspdf.umd.min.js?v=__V__"></script>',
              '<script src="vendor/jszip.min.js?v=__V__"></script>',
              '<script type="module" src="assets/local/backend.mjs?v=__V__"></script>']
     for name in ["index.html", "admin.html"]:
@@ -137,10 +137,18 @@ def copy_ui():
         js.write_text(s)
     for css in (DIST / "assets").glob("*.css"):
         css.write_text(css.read_text().replace("url(/assets/", "url("))
-    shutil.copytree(WEB / "src", DIST / "assets" / "local")
+    local_dir = DIST / "assets" / "local"
+    shutil.copytree(WEB / "src", local_dir)
+    # engine untuk Web Worker klasik (importScripts): modul yang sama tanpa "export"
+    eng = (local_dir / "engine.mjs").read_text()
+    names = re.findall(r"^export (?:async )?(?:function|const) (\w+)", eng, re.M)
+    (local_dir / "engine.js").write_text("self.SimanggaEngine = (() => {\n" + re.sub(r"^export ", "", eng, flags=re.M)
+                                         + "\nreturn { " + ", ".join(names) + " };\n})();\n")
     # versi untuk membatalkan cache
     import hashlib, time
     v = hashlib.sha1(str(time.time()).encode()).hexdigest()[:8]
+    be = local_dir / "backend.mjs"
+    be.write_text(be.read_text().replace('"./engine.mjs"', f'"./engine.mjs?v={v}"'))
     for f in list(DIST.glob("*.html")):
         f.write_text(f.read_text().replace("__V__", v))
     (DIST / ".nojekyll").write_text("")
@@ -175,5 +183,10 @@ if __name__ == "__main__":
     cat = export_models(DIST / "models")
     export_clip(DIST / "models")
     export_index(DIST / "data")
+    # ukuran dan hash berkas besar: untuk progres, deteksi unduhan rusak, dan pembaruan cache
+    import hashlib
+    big = [f for d in ("models", "data", "vendor") for f in (DIST / d).rglob("*") if f.is_file() and f.suffix != ".png"]
+    (DIST / "files.json").write_text(json.dumps({f.relative_to(DIST).as_posix(): [
+        f.stat().st_size, hashlib.sha256(f.read_bytes()).hexdigest()[:10]] for f in big}))
     total = sum(f.stat().st_size for f in DIST.rglob("*") if f.is_file())
     print(f"Selesai: {len(cat)} versi model, {total / 1e6:.0f} MB -> {DIST}")

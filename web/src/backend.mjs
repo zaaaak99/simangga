@@ -2,11 +2,10 @@
  * Menggantikan API FastAPI (apps/api/main.py): rute /api/v1/... dijawab di sini.
  * Data disimpan di Supabase lewat fungsi public.sm_* (supabase/web_api.sql); model AI berjalan lokal (engine.mjs).
  */
-import { createEngine, decide, retakeHint, CLASS_NAMES, CONFIG, DITERIMA, PERLU_FOTO_ULANG, RAGU } from "./engine.mjs";
+import { decide, retakeHint, CLASS_NAMES, CONFIG, DITERIMA, PERLU_FOTO_ULANG, RAGU } from "./engine.mjs";
 
 const CFG = window.SIMANGGA_CONFIG || {};
 const TOKEN_KEY = "simangga_token";
-const CACHE = "simangga-model-v1";
 const OPEN = new Set(["MENUNGGU_FOTO", PERLU_FOTO_ULANG]);
 
 const RECOMMENDATIONS = {
@@ -35,12 +34,14 @@ const setToken = (t) => { try { t ? localStorage.setItem(TOKEN_KEY, t) : localSt
 
 async function rpc(fn, params = {}) {
   if (!CFG.supabaseUrl || !CFG.supabaseKey) throw new ApiError(500, "Alamat Supabase belum diatur (assets/local/config.js).");
-  let r;
+  let r, text;
+  const ac = new AbortController(), timer = setTimeout(() => ac.abort(), fn === "sm_image_add" ? 90000 : 30000);
   try {
-    r = await fetch(`${CFG.supabaseUrl}/rest/v1/rpc/${fn}`, {
+    r = await fetch(`${CFG.supabaseUrl}/rest/v1/rpc/${fn}`, { signal: ac.signal,
       method: "POST", headers: { apikey: CFG.supabaseKey, "Content-Type": "application/json" }, body: JSON.stringify(params) });
+    text = await r.text();
   } catch { throw new ApiError(0, "Tidak dapat terhubung ke server data. Periksa koneksi internet."); }
-  const text = await r.text();
+  finally { clearTimeout(timer); }
   const data = text ? JSON.parse(text) : null;
   if (!r.ok) {
     const m = /^(\d{3}):(.*)$/s.exec((data && data.message) || "");
@@ -52,52 +53,77 @@ async function rpc(fn, params = {}) {
 }
 const tok = () => ({ p_token: token() });
 
-/* ------------------------------------------------------------------ pemuatan model (dengan cache & progres) */
-let progressCb = null;
-function setProgress(text) {
-  const el = document.querySelector(".analyzing span");
-  if (el) el.textContent = text;
-  progressCb?.(text);
+/* ------------------------------------------------------------------ mesin AI (berjalan di worker.js) */
+const V = new URL(import.meta.url).search;
+const LITE_KEY = "simangga_lite", BUSY_KEY = "simangga_busy";
+const store = { get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+                set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+/* Mode ringan: tanpa model pengenal 89 MB, untuk HP bermemori kecil. Berlaku 7 hari lalu dicoba lengkap lagi. */
+const isLite = () => Date.now() - (store.get(LITE_KEY) || 0) < 7 * 864e5;
+const COMPUTE_LIMIT = 90000;  // satu tahap hitung tanpa kabar selama ini dianggap macet
+class StuckError extends Error {}
+
+let W = null; // {worker, pending, stage, beat, text}
+function showStatus(text) { const el = document.querySelector(".analyzing span"); if (el && text) el.textContent = text; }
+const isDownload = (w) => w.dl && w.dl.got < w.dl.total;
+function killWorker(err) {
+  const w = W; W = null; if (!w) return;
+  clearInterval(w.timer); w.worker.terminate();
+  for (const p of w.pending.values()) p.rej(err);
 }
-async function load(path) {
-  const url = new URL(path, location.href).href;
-  let cache = null;
-  try { cache = await caches.open(CACHE); const hit = await cache.match(url); if (hit) return await hit.arrayBuffer(); } catch {}
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`Gagal mengunduh ${path} (${r.status})`);
-  const total = +r.headers.get("content-length") || 0;
-  let buf;
-  if (total > 2e6 && r.body) {
-    const reader = r.body.getReader(), parts = []; let got = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      parts.push(value); got += value.length;
-      setProgress(`Mengunduh model AI (sekali saja)… ${Math.round((got / total) * 100)}%`);
-    }
-    const u8 = new Uint8Array(got); let o = 0; for (const p of parts) { u8.set(p, o); o += p.length; }
-    buf = u8.buffer;
-  } else buf = await r.arrayBuffer();
-  try { await cache?.put(url, new Response(buf.slice(0), { headers: { "Content-Type": "application/octet-stream" } })); } catch {}
-  return buf;
+let filesPromise = null;
+const files = () => (filesPromise ||= fetch("files.json" + V).then((r) => r.json()).catch((e) => { filesPromise = null; throw e; }));
+async function worker() {
+  const list = await files();
+  if (W) return W;
+  const w = W = { worker: new Worker(new URL("./worker.js" + V, import.meta.url)), pending: new Map(), stage: "mulai", beat: Date.now(), text: "Menyiapkan mesin AI…", dl: null, seq: 0 };
+  w.worker.onmessage = ({ data: m }) => {
+    w.beat = Date.now();
+    if (m.type === "stage") { w.stage = m.stage; w.text = m.text; w.noRec ||= m.stage.startsWith("tanpa-pengenal"); if (!isDownload(w)) showStatus(w.text); if (w.busy) store.set(BUSY_KEY, { t: Date.now(), stage: w.stage }); }
+    else if (m.type === "download") {
+      w.dl = m;
+      const mb = (n) => (n / 1e6).toFixed(0);
+      w.dlText = `Mengunduh model AI (sekali saja)… ${mb(m.got)} dari ${mb(m.total)} MB`;
+      showStatus(isDownload(w) ? w.dlText : w.text);
+    } else { const p = w.pending.get(m.id); w.pending.delete(m.id); p && (m.ok ? p.res(m.result) : p.rej(new Error(m.error))); }
+  };
+  w.worker.onerror = (e) => { e.preventDefault?.(); if (W === w) killWorker(new StuckError("worker mati: " + (e.message || "tanpa pesan"))); };
+  // unduhan punya batas waktu sendiri di worker (20 detik x 4 percobaan), jadi yang dipantau di sini tahap hitung
+  // bila layar dikunci atau tab ditinggal, waktu jeda tidak dihitung
+  let tick = Date.now();
+  w.timer = setInterval(() => { const gap = Date.now() - tick; tick = Date.now(); if (gap > 6000) w.beat += gap; if (w.pending.size && Date.now() - w.beat > (isDownload(w) || w.stage === "unduh-mesin" ? 180000 : COMPUTE_LIMIT)) killWorker(new StuckError("macet di tahap " + w.stage)); }, 2000);
+  call(w, "init", { base: new URL("./", location.href).href.replace(/[^/]*$/, ""), files: list, lite: isLite(), v: V }).catch((e) => { if (W === w) killWorker(e); });
+  return w;
 }
-function loadScript(src) {
-  return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("Gagal memuat " + src)); document.head.appendChild(s); });
+function call(w, cmd, data, transfer = []) {
+  return new Promise((res, rej) => { const id = ++w.seq; if (!w.pending.size) w.beat = Date.now(); w.pending.set(id, { res, rej }); w.worker.postMessage({ id, cmd, ...data }, transfer); });
 }
-let enginePromise = null;
-function engine() {
-  if (!enginePromise) enginePromise = (async () => {
-    setProgress("Menyiapkan mesin AI…");
-    let cv = window.cv;
-    if (!cv) { await loadScript("vendor/opencv.js"); cv = window.cv; }
-    if (cv instanceof Promise) cv = await cv;
-    else if (!cv.Mat) await new Promise((r) => (cv.onRuntimeInitialized = r));
-    const ort = window.ort;
-    ort.env.wasm.wasmPaths = new URL("vendor/", location.href).href;
-    ort.env.wasm.numThreads = 1;
-    return createEngine({ cv, ort, load });
-  })().catch((e) => { enginePromise = null; throw e; });
-  return enginePromise;
+const logError = (pesan, extra = {}) => rpc("sm_log", { ...tok(), p_jenis: "error", p_meta: { pesan: String(pesan).slice(0, 300), ringan: isLite(), ua: navigator.userAgent.slice(0, 160), ...extra } }).catch(() => {});
+
+/** Analisis dengan pengaman: bila macet atau kehabisan memori, ulangi sekali dalam mode ringan. */
+async function analyzeSafe(args) {
+  for (let attempt = 0; ; attempt++) {
+    let w = null;
+    try {
+      w = await worker(); w.busy = true;
+      showStatus(isDownload(w) ? w.dlText : w.text);
+      const a = await call(w, "analyze", { args });
+      if (w.noRec) { w.noRec = false; logError("berjalan tanpa model pengenal"); }
+      return a;
+    } catch (e) {
+      const stage = w?.stage, net = /Unduhan|fetch|network|Load failed/i.test(e.message);
+      logError(e.message, { tahap: stage, percobaan: attempt + 1 });
+      if (net) throw new ApiError(0, "Unduhan model AI terputus. Periksa koneksi internet, lalu kirim fotonya lagi. Unduhan yang sudah selesai tidak diulang.");
+      if (attempt) throw new ApiError(500, "HP ini belum berhasil menjalankan analisis. Tutup tab dan aplikasi lain, lalu coba lagi, atau pakai Chrome/Safari versi terbaru.");
+      killWorker(e); store.set(LITE_KEY, Date.now());
+      showStatus("Mencoba lagi dengan mode ringan…");
+    } finally { if (w) w.busy = false; store.set(BUSY_KEY, null); }
+  }
+}
+/* Halaman dimuat ulang paksa oleh browser (memori habis) saat menghitung: pakai mode ringan mulai sekarang. */
+{
+  const b = store.get(BUSY_KEY); store.set(BUSY_KEY, null);
+  if (b && Date.now() - b.t < 120000 && b.stage !== "unduh-mesin" && token()) { store.set(LITE_KEY, Date.now()); logError("halaman tertutup saat analisis", { tahap: b.stage }); }
 }
 
 /* ------------------------------------------------------------------ katalog model */
@@ -123,11 +149,15 @@ function sniff(u8) {
 }
 async function decodeFile(file) {
   const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const c = document.createElement("canvas"); c.width = bmp.width; c.height = bmp.height;
-  const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(bmp, 0, 0); bmp.close?.();
+  // foto 12–48 MP dikecilkan saat dibaca: hemat memori, dan Safari menolak kanvas di atas 16 MP
+  const k = Math.min(1, 2560 / Math.max(bmp.width, bmp.height)), origW = bmp.width, origH = bmp.height;
+  const c = document.createElement("canvas"); c.width = Math.round(origW * k); c.height = Math.round(origH * k);
+  const g = c.getContext("2d", { willReadFrequently: true }); g.imageSmoothingQuality = "high"; g.drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
   const rgba = g.getImageData(0, 0, c.width, c.height).data, n = c.width * c.height, rgb = new Uint8Array(n * 3);
   for (let i = 0; i < n; i++) { rgb[i * 3] = rgba[i * 4]; rgb[i * 3 + 1] = rgba[i * 4 + 1]; rgb[i * 3 + 2] = rgba[i * 4 + 2]; }
-  return { data: rgb, width: c.width, height: c.height };
+  const out = { data: rgb, width: c.width, height: c.height, origW, origH };
+  c.width = c.height = 0;
+  return out;
 }
 function toJpeg(im, maxSide, q) {
   let { width: w, height: h } = im;
@@ -216,22 +246,18 @@ async function addPhoto(scanId, file, lotId) {
   if (buf.byteLength > CONFIG.MAX_UPLOAD_MB * 1024 * 1024) { reasons = [`Ukuran berkas melebihi ${CONFIG.MAX_UPLOAD_MB} MB.`]; tips = ["Kecilkan resolusi foto atau gunakan kamera bawaan aplikasi."]; }
   else if (!fmt) { reasons = ["Berkas bukan citra yang dapat dibaca."]; tips = ["Unggah foto berformat JPG atau PNG."]; }
   else { try { im = await decodeFile(file); } catch { reasons = ["Berkas bukan citra yang dapat dibaca."]; tips = ["Unggah foto berformat JPG atau PNG."]; } }
-  if (!scanId) scanId = await rpc("sm_scan_create", { ...tok(), p_lot: lotId ? +lotId : null });
-  else {
+  if (scanId) {
     const cur = await getScan(scanId);
     if (!OPEN.has(cur.scan.status)) throw new ApiError(409, "Pemindaian ini sudah selesai. Hapus salah satu foto untuk menggantinya, atau mulai pemindaian baru untuk buah lain.");
   }
   let a;
   if (im) {
-    const E = await engine();
-    setProgress("Menganalisis kulit buah…");
-    try {
-      a = await E.analyze({ im, origW: im.width, origH: im.height, nbytes: buf.byteLength, shaHex: await sha256Hex(buf), version: ver });
-    } catch (e) {
-      rpc("sm_log", { ...tok(), p_jenis: "error", p_meta: { scan_id: scanId, pesan: String(e).slice(0, 300) } }).catch(() => {});
-      throw new ApiError(500, "Terjadi gangguan saat menganalisis foto. Silakan coba lagi.");
-    }
+    const { origW, origH, ...px } = im;
+    a = await analyzeSafe({ im: px, origW, origH, nbytes: buf.byteLength, shaHex: await sha256Hex(buf), version: ver });
+    showStatus("Menyimpan hasil…");
   } else a = { valid: false, reasons, tips, bukan_mangga: false, blur: null, bright: null };
+  // baru dibuat setelah analisis selesai, supaya kegagalan tidak meninggalkan pemindaian kosong di riwayat
+  if (!scanId) scanId = await rpc("sm_scan_create", { ...tok(), p_lot: lotId ? +lotId : null });
 
   if (!a.valid) {
     await rpc("sm_image_add", { ...tok(), p_scan: scanId, p: { valid: 0, alasan: JSON.stringify(a.reasons), skor_blur: a.blur, skor_cahaya: a.bright } });
@@ -471,17 +497,11 @@ async function request(path, opt = {}) {
 
 /* Muat model di latar belakang setelah masuk, agar pemindaian pertama tidak menunggu lama (hanya di Wi-Fi/tanpa hemat data). */
 function warmup() {
+  if (/admin\.html$/.test(location.pathname)) return;
   const c = navigator.connection;
   if (c && (c.saveData || /2g/.test(c.effectiveType || ""))) return;
   setTimeout(async () => {
-    try {
-      const ver = await activeVersion(); if (!ver) return;
-      const E = await engine();
-      const clf = await E.classifier(ver);
-      for (const mm of clf.members) await E.session(`models/${mm.onnx}/model.onnx`);
-      await E.session("models/u2netp.onnx");
-      await E.session("models/clip_vision.onnx");
-    } catch {}
+    try { const ver = await activeVersion(); if (ver) await call(await worker(), "warmup", { version: ver }); } catch {}
   }, 1500);
 }
 if (token()) warmup();

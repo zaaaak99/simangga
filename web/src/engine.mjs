@@ -74,14 +74,17 @@ export function retakeHint(n, ood = false) {
 }
 
 /* ------------------------------------------------------------------ engine */
-export function createEngine({ cv, ort, load, base = "" }) {
+export function createEngine({ cv, ort, load, base = "", onStage = () => {} }) {
   const sessions = {};
   const json = async (p) => JSON.parse(new TextDecoder().decode(await load(base + p)));
 
   async function session(path) {
     if (!sessions[path]) {
-      sessions[path] = (async () => ort.InferenceSession.create(new Uint8Array(await load(base + path)),
-        { executionProviders: ["wasm"], graphOptimizationLevel: "all" }))();
+      sessions[path] = (async () => {
+        const buf = new Uint8Array(await load(base + path));
+        onStage("siapkan:" + path, "Menyiapkan model AI…");
+        return ort.InferenceSession.create(buf, { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
+      })().catch((e) => { delete sessions[path]; throw e; }); // jangan simpan kegagalan: percobaan berikutnya harus bisa mengulang
     }
     return sessions[path];
   }
@@ -219,19 +222,20 @@ export function createEngine({ cv, ort, load, base = "" }) {
   function openDisk(bin, r) {
     const dt = new cv.Mat(); cv.distanceTransform(bin, dt, cv.DIST_L2, 5);
     const er = new cv.Mat(bin.rows, bin.cols, cv.CV_8UC1);
-    for (let i = 0; i < dt.data32F.length; i++) er.data[i] = dt.data32F[i] > r ? 0 : 1; // 0 = anggota erosi
+    // penting: .data/.data32F milik Mat membuat view baru setiap dibaca, jadi ambil sekali sebelum loop
+    { const a = dt.data32F, o = er.data; for (let i = 0; i < a.length; i++) o[i] = a[i] > r ? 0 : 1; } // 0 = anggota erosi
     const dt2 = new cv.Mat(); cv.distanceTransform(er, dt2, cv.DIST_L2, 5);
     const out = new cv.Mat(bin.rows, bin.cols, cv.CV_8UC1);
-    for (let i = 0; i < dt2.data32F.length; i++) out.data[i] = dt2.data32F[i] <= r ? 1 : 0;
+    { const a = dt2.data32F, o = out.data; for (let i = 0; i < a.length; i++) o[i] = a[i] <= r ? 1 : 0; }
     dt.delete(); er.delete(); dt2.delete();
     return out;
   }
   function dilateDisk(bin, r) {
     const inv = new cv.Mat(bin.rows, bin.cols, cv.CV_8UC1);
-    for (let i = 0; i < bin.data.length; i++) inv.data[i] = bin.data[i] ? 0 : 1;
+    { const a = bin.data, o = inv.data; for (let i = 0; i < a.length; i++) o[i] = a[i] ? 0 : 1; }
     const dt = new cv.Mat(); cv.distanceTransform(inv, dt, cv.DIST_L2, 5);
     const out = new cv.Mat(bin.rows, bin.cols, cv.CV_8UC1);
-    for (let i = 0; i < dt.data32F.length; i++) out.data[i] = dt.data32F[i] <= r ? 1 : 0;
+    { const a = dt.data32F, o = out.data; for (let i = 0; i < a.length; i++) o[i] = a[i] <= r ? 1 : 0; }
     inv.delete(); dt.delete();
     return out;
   }
@@ -245,8 +249,8 @@ export function createEngine({ cv, ort, load, base = "" }) {
   }
   function labelMask(lab, id) {
     const out = new cv.Mat(lab.rows, lab.cols, cv.CV_8UC1);
-    const L = lab.data32S;
-    for (let i = 0; i < L.length; i++) out.data[i] = L[i] === id ? 1 : 0;
+    const L = lab.data32S, o = out.data;
+    for (let i = 0; i < L.length; i++) o[i] = L[i] === id ? 1 : 0;
     return out;
   }
   function fruitBody(comp) {
@@ -277,7 +281,8 @@ export function createEngine({ cv, ort, load, base = "" }) {
         const el = cv.Mat.zeros(comp.rows, comp.cols, cv.CV_8UC1);
         cv.ellipse1(el, cv.fitEllipse(c), new cv.Scalar(1), -1);
         let inter = 0, uni = 0;
-        for (let i = 0; i < el.data.length; i++) { const a = comp.data[i], b = el.data[i]; inter += a & b; uni += a | b; }
+        const A = comp.data, B = el.data;
+        for (let i = 0; i < B.length; i++) { const a = A[i], b = B[i]; inter += a & b; uni += a | b; }
         iou = inter / (uni + 1e-9);
         const hull = new cv.Mat(); cv.convexHull(c, hull, false, true);
         sol = cv.contourArea(c) / (cv.contourArea(hull) + 1e-9);
@@ -289,8 +294,8 @@ export function createEngine({ cv, ort, load, base = "" }) {
   }
   function bboxOf(bin) {
     let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
-    const W = bin.cols;
-    for (let i = 0; i < bin.data.length; i++) if (bin.data[i]) {
+    const W = bin.cols, B = bin.data;
+    for (let i = 0; i < B.length; i++) if (B[i]) {
       const y = (i / W) | 0, x = i - y * W;
       if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
     }
@@ -310,7 +315,8 @@ export function createEngine({ cv, ort, load, base = "" }) {
     const bl = new cv.Mat(), e = new cv.Mat();
     cv.GaussianBlur(gr, bl, new cv.Size(5, 5), 0); cv.Canny(bl, e, 60, 150);
     let n = 0, k = 0;
-    for (let i = 0; i < me.data.length; i++) if (me.data[i]) { n++; if (e.data[i]) k++; }
+    const M = me.data, Ed = e.data;
+    for (let i = 0; i < M.length; i++) if (M[i]) { n++; if (Ed[i]) k++; }
     [m, roi, g, gr, mroi, mr, me, bl, e].forEach((x) => x.delete());
     return n ? k / n : 0;
   }
@@ -334,7 +340,7 @@ export function createEngine({ cv, ort, load, base = "" }) {
     const m = await saliency(im);
     const H = im.height, W = im.width;
     const binm = new cv.Mat(H, W, cv.CV_8UC1);
-    for (let i = 0; i < m.data32F.length; i++) binm.data[i] = m.data32F[i] > 0.5 ? 1 : 0;
+    { const a = m.data32F, o = binm.data; for (let i = 0; i < a.length; i++) o[i] = a[i] > 0.5 ? 1 : 0; }
     const { n, lab, stats } = components(binm);
     binm.delete();
     if (n <= 1) { lab.delete(); return { mask: m, fruitMask: null, bbox: null, area_frac: 0, n_objects: 0, ellipse_iou: 1, solidity: 1, edge_density: 0 }; }
@@ -351,7 +357,7 @@ export function createEngine({ cv, ort, load, base = "" }) {
     const grow = Math.max(3, Math.trunc(0.03 * Math.max(w, h)));
     const bodyD = dilateDisk(body, grow);
     const fm = new cv.Mat(H, W, cv.CV_32FC1);
-    for (let i = 0; i < fm.data32F.length; i++) fm.data32F[i] = m.data32F[i] * bodyD.data[i];
+    { const a = m.data32F, b = bodyD.data, o = fm.data32F; for (let i = 0; i < o.length; i++) o[i] = a[i] * b[i]; }
     const bbox = bboxOf(body);
     comp.delete(); body.delete(); bodyD.delete();
     return { mask: m, fruitMask: fm, bbox, area_frac: amax / (H * W), n_objects: Math.max(big, nBodies),
@@ -365,12 +371,13 @@ export function createEngine({ cv, ort, load, base = "" }) {
   }
   function mangoColorFraction(im, seg) {
     if (!seg.bbox) return 0;
-    const mk = (seg.fruitMask || seg.mask).data32F;
     const m = toMat(im), hsv = new cv.Mat(); cv.cvtColor(m, hsv, cv.COLOR_RGB2HSV);
+    // diambil setelah alokasi: bila memori WASM membesar, view lama menjadi kosong
+    const mk = (seg.fruitMask || seg.mask).data32F, HS = hsv.data;
     let n = 0, ok = 0;
     for (let i = 0; i < mk.length; i++) if (mk[i] > 0.5) {
       n++;
-      const h = hsv.data[i * 3], s = hsv.data[i * 3 + 1], v = hsv.data[i * 3 + 2];
+      const h = HS[i * 3], s = HS[i * 3 + 1], v = HS[i * 3 + 2];
       if (s >= 50 && v >= 40 && (h <= 95 || h >= 165)) ok++;
     }
     m.delete(); hsv.delete();
@@ -419,7 +426,9 @@ export function createEngine({ cv, ort, load, base = "" }) {
   }
   async function recognize(im, crop) {
     let sess;
-    try { sess = await session("models/clip_vision.onnx"); } catch (e) { return null; }
+    // tanpa pengenal ini analisis tetap jalan (masih ada cek warna dan bentuk buah)
+    try { sess = await session("models/clip_vision.onnx"); } catch (e) { onStage("tanpa-pengenal:" + String(e.message || e).slice(0, 120), "Menganalisis kulit buah…"); return null; }
+    onStage("kenali", "Memastikan ini buah mangga…");
     const P = await clipPrompts();
     const views = [centerCropClip(im), squarePad(im), squarePad(crop || im)];
     const N = 224 * 224, x = new Float32Array(3 * 3 * N);
@@ -530,7 +539,7 @@ export function createEngine({ cv, ort, load, base = "" }) {
     const u8 = cv.matFromArray(7, 7, cv.CV_8UC1, Array.from(cam, (v) => Math.trunc((v / (mx + 1e-8)) * 255)));
     const heat = new cv.Mat(); cv.resize(u8, heat, new cv.Size(448, 448), 0, 0, cv.INTER_CUBIC);
     const rgb = new cv.Mat(448, 448, cv.CV_8UC3);
-    for (let i = 0; i < 448 * 448; i++) { const v = heat.data[i] * 3; rgb.data[i * 3] = TURBO[v]; rgb.data[i * 3 + 1] = TURBO[v + 1]; rgb.data[i * 3 + 2] = TURBO[v + 2]; }
+    { const a = heat.data, o = rgb.data; for (let i = 0; i < 448 * 448; i++) { const v = a[i] * 3; o[i * 3] = TURBO[v]; o[i * 3 + 1] = TURBO[v + 1]; o[i * 3 + 2] = TURBO[v + 2]; } }
     const b = toMat(pred.input), base = new cv.Mat(); cv.resize(b, base, new cv.Size(448, 448), 0, 0, cv.INTER_CUBIC);
     const mix = new cv.Mat(); cv.addWeighted(base, 0.55, rgb, 0.45, 0, mix);
     const out = fromMat(mix);
@@ -545,6 +554,7 @@ export function createEngine({ cv, ort, load, base = "" }) {
    * Mengembalikan {valid:false, reasons, tips, bukan_mangga, ...} atau {valid:true, probs, ood, input, cam, ...}.
    */
   async function analyze({ im, origW, origH, nbytes, shaHex, version, recognizer = true }) {
+    onStage("periksa", "Memeriksa foto…");
     const work = workImage(im);
     const v = validate(work, origW, origH, nbytes);
     let reasons = [...v.reasons], tips = [...v.tips];
@@ -553,6 +563,7 @@ export function createEngine({ cv, ort, load, base = "" }) {
     if (ref) { reasons = []; tips = []; }
     try {
       if (v.ok && !ref) {
+        onStage("pisahkan", "Memisahkan buah dari latar…");
         seg = await segment(work);
         const rec = recognizer ? await recognize(work, seg.bbox ? isolate(work, seg) : null) : null;
         if (rec) { dikenali = { p_mangga: Math.round(rec.p_mango * 1000) / 1000, mirip: rec.top_label }; bukanMangga = !rec.is_mango; }
@@ -567,6 +578,7 @@ export function createEngine({ cv, ort, load, base = "" }) {
         }
       }
       if (reasons.length) return { valid: false, reasons, tips, bukan_mangga: bukanMangga, blur: v.blur, bright: v.bright, dikenali, work };
+      onStage("nilai", "Menilai kematangan…");
       const r = await predict(version, work, seg);
       if (ref) { r.probs = CLASS_NAMES.map((_, k) => (k === ref.label ? 1 : 0)); r.ood = false; r.ood_score = null; }
       const top = argmax(r.probs);
