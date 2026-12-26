@@ -60,6 +60,7 @@ const store = { get: (k) => { try { return JSON.parse(localStorage.getItem(k)); 
                 set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 /* Mode ringan: tanpa model pengenal 89 MB, untuk HP bermemori kecil. Berlaku 7 hari lalu dicoba lengkap lagi. */
 const isLite = () => Date.now() - (store.get(LITE_KEY) || 0) < 7 * 864e5;
+const CLIP_STAGE = "siapkan:models/clip_vision.onnx";
 const COMPUTE_LIMIT = 90000;  // satu tahap hitung tanpa kabar selama ini dianggap macet
 class StuckError extends Error {}
 
@@ -79,19 +80,22 @@ async function worker() {
   const w = W = { worker: new Worker(new URL("./worker.js" + V, import.meta.url)), pending: new Map(), stage: "mulai", beat: Date.now(), text: "Menyiapkan mesin AI…", dl: null, seq: 0 };
   w.worker.onmessage = ({ data: m }) => {
     w.beat = Date.now();
-    if (m.type === "stage") { w.stage = m.stage; w.text = m.text; w.noRec ||= m.stage.startsWith("tanpa-pengenal"); if (!isDownload(w)) showStatus(w.text); if (w.busy) store.set(BUSY_KEY, { t: Date.now(), stage: w.stage }); }
+    if (m.type === "stage") { w.stage = m.stage; w.text = m.text; if (!isDownload(w) && w.stage !== CLIP_STAGE) showStatus(w.text); if (w.busy || w.stage === CLIP_STAGE) store.set(BUSY_KEY, { t: Date.now(), stage: w.stage }); }
     else if (m.type === "download") {
       w.dl = m;
       const mb = (n) => (n / 1e6).toFixed(0);
       w.dlText = `Mengunduh model AI (sekali saja)… ${mb(m.got)} dari ${mb(m.total)} MB`;
       showStatus(isDownload(w) ? w.dlText : w.text);
+    } else if (m.id === "rec") {
+      if (!m.ok) w.rec = false; // dicoba lagi pada pindai berikutnya
+      if (!w.busy) store.set(BUSY_KEY, null);
     } else { const p = w.pending.get(m.id); w.pending.delete(m.id); p && (m.ok ? p.res(m.result) : p.rej(new Error(m.error))); }
   };
   w.worker.onerror = (e) => { e.preventDefault?.(); if (W === w) killWorker(new StuckError("worker mati: " + (e.message || "tanpa pesan"))); };
   // unduhan punya batas waktu sendiri di worker (20 detik x 4 percobaan), jadi yang dipantau di sini tahap hitung
   // bila layar dikunci atau tab ditinggal, waktu jeda tidak dihitung
   let tick = Date.now();
-  w.timer = setInterval(() => { const gap = Date.now() - tick; tick = Date.now(); if (gap > 6000) w.beat += gap; if (w.pending.size && Date.now() - w.beat > (isDownload(w) || w.stage === "unduh-mesin" ? 180000 : COMPUTE_LIMIT)) killWorker(new StuckError("macet di tahap " + w.stage)); }, 2000);
+  w.timer = setInterval(() => { const gap = Date.now() - tick; tick = Date.now(); if (gap > 6000) w.beat += gap; if (w.pending.size && Date.now() - w.beat > (isDownload(w) || w.stage === "unduh-mesin" ? 180000 : COMPUTE_LIMIT)) { if (w.stage === CLIP_STAGE) store.set(LITE_KEY, Date.now()); killWorker(new StuckError("macet di tahap " + w.stage)); } }, 2000);
   call(w, "init", { base: new URL("./", location.href).href.replace(/[^/]*$/, ""), files: list, lite: isLite(), v: V }).catch((e) => { if (W === w) killWorker(e); });
   return w;
 }
@@ -99,6 +103,15 @@ function call(w, cmd, data, transfer = []) {
   return new Promise((res, rej) => { const id = ++w.seq; if (!w.pending.size) w.beat = Date.now(); w.pending.set(id, { res, rej }); w.worker.postMessage({ id, cmd, ...data }, transfer); });
 }
 const logError = (pesan, extra = {}) => rpc("sm_log", { ...tok(), p_jenis: "error", p_meta: { pesan: String(pesan).slice(0, 300), ringan: isLite(), ua: navigator.userAgent.slice(0, 160), ...extra } }).catch(() => {});
+
+/** Unduh pengenal mangga/bukan (89 MB) di latar belakang, setelah model utama siap. Gagal pun tidak apa-apa. */
+function loadRecognizer(w) {
+  const c = navigator.connection;
+  if (w.rec || isLite() || (c && (c.saveData || /2g/.test(c.effectiveType || "")))) return;
+  w.rec = true;
+  // unduhan ini tidak dihitung sebagai "macet": pemantauan hanya berlaku saat model sedang disiapkan
+  w.worker.postMessage({ id: "rec", cmd: "recognizer" });
+}
 
 /** Analisis dengan pengaman: bila macet atau kehabisan memori, ulangi sekali dalam mode ringan. */
 async function analyzeSafe(args) {
@@ -108,7 +121,7 @@ async function analyzeSafe(args) {
       w = await worker(); w.busy = true;
       showStatus(isDownload(w) ? w.dlText : w.text);
       const a = await call(w, "analyze", { args });
-      if (w.noRec) { w.noRec = false; logError("berjalan tanpa model pengenal"); }
+      loadRecognizer(w);
       return a;
     } catch (e) {
       const stage = w?.stage, net = /Unduhan|fetch|network|Load failed/i.test(e.message);
@@ -501,7 +514,7 @@ function warmup() {
   const c = navigator.connection;
   if (c && (c.saveData || /2g/.test(c.effectiveType || ""))) return;
   setTimeout(async () => {
-    try { const ver = await activeVersion(); if (ver) await call(await worker(), "warmup", { version: ver }); } catch {}
+    try { const ver = await activeVersion(); if (ver) { const w = await worker(); await call(w, "warmup", { version: ver }); loadRecognizer(w); } } catch {}
   }, 1500);
 }
 if (token()) warmup();

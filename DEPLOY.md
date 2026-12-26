@@ -38,8 +38,8 @@ Ketiganya juga bisa dijalankan manual dari tab **Actions → Run workflow**.
 
 ## Catatan
 
-- **Unduhan pertama** sekitar 110 MB (model AI). Setelah itu model tersimpan di perangkat. Setelah login,
-  aplikasi mengunduh model di latar belakang, kecuali bila mode hemat data aktif.
+- **Unduhan pertama** sekitar 45 MB, lalu hasil sudah bisa keluar. Model pengenal "mangga atau bukan" (89 MB)
+  menyusul di latar belakang; sebelum itu siap, foto hanya dicek dari warna dan bentuk buah.
 - **Kecepatan analisis** sekitar 3–6 detik per foto di HP kelas menengah, dan lebih lama di HP lama.
 - **Latih ulang** dari panel admin tidak tersedia tanpa server. Unduh *koreksi disetujui (ZIP)*, latih ulang di
   laptop (`ml/training/train.py`), taruh folder versi baru di `ml/models/`, lalu push: situs dan model ikut
